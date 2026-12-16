@@ -1074,7 +1074,7 @@ public abstract class HttpObjectDecoder extends ByteToMessageDecoder {
         private final AppendableCharSequence seq;
         private final int maxLength;
         private int size;
-        private Runnable strictCRLFCheck;
+        Runnable strictCRLFCheck;
         private boolean previousByteWasCR;
 
         HeaderParser(AppendableCharSequence seq, int maxLength) {
@@ -1159,13 +1159,27 @@ public abstract class HttpObjectDecoder extends ByteToMessageDecoder {
             return super.parse(buffer, strictCRLFCheck);
         }
 
+        /**
+         * Skips the characters preceding the initial line.
+         * <p>
+         * When <em>strict line parsing</em> is enabled ({@code strictCRLFCheck != null}), only CR LF characters may
+         * precede the initial line, and any other ISO control character found before it is rejected.
+         * When <em>strict line parsing</em> is disabled, any ISO control and whitespace characters are ignored.
+         * <p>
+         * See <a href="https://datatracker.ietf.org/doc/html/rfc9112#section-2.2-6">RFC 9112 Section 2.2</a>.
+         */
         @Override
         public boolean process(byte value) throws Exception {
             if (currentState == State.SKIP_CONTROL_CHARS) {
                 char c = (char) (value & 0xFF);
-                if (Character.isISOControl(c) || Character.isWhitespace(c)) {
+                if (strictCRLFCheck != null ? c == HttpConstants.CR || c == HttpConstants.LF
+                        : Character.isISOControl(c) || Character.isWhitespace(c)) {
                     increaseCount();
                     return true;
+                }
+                if (strictCRLFCheck != null && Character.isISOControl(c)) {
+                    // A non CR LF control character preceding the initial line.
+                    strictCRLFCheck.run();
                 }
                 currentState = State.READ_INITIAL;
             }
